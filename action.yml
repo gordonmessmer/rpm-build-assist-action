@@ -1,0 +1,53 @@
+name: 'Mock SCM Build'
+description: 'Build RPM packages using Mock with SCM integration'
+author: 'Gordon Messmer'
+
+branding:
+  icon: 'package'
+  color: 'blue'
+
+inputs:
+  repo-name:
+    description: 'Repository/package name (defaults to GitHub repository name)'
+    required: false
+  branch:
+    description: 'Git branch to build from (defaults to current branch)'
+    required: false
+  extract-artifacts:
+    description: 'Extract build artifacts (logs and packages) from mock result directory'
+    required: false
+    default: 'true'
+
+outputs:
+  result-dir:
+    description: 'Directory containing build results'
+    value: ${{ steps.mock-build.outputs.result-dir }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Mock Build in Privileged Container
+      id: mock-build
+      shell: bash
+      run: |
+        # Create temporary directory for container output and artifacts
+        RESULT_DIR=$(mktemp -d)
+
+        # Run the container with privileged mode
+        # Mount the output directory so the container can write to it
+        docker run --rm --privileged \
+          -v "${{ github.workspace }}:${{ github.workspace }}" \
+          -v "$RESULT_DIR:/tmp/result_dir" \
+          -w "${{ github.workspace }}" \
+          -e INPUT_REPO_NAME="${{ inputs.repo-name }}" \
+          -e INPUT_BRANCH="${{ inputs.branch }}" \
+          -e INPUT_EXTRACT_ARTIFACTS="${{ inputs.extract-artifacts }}" \
+          -e GITHUB_REPOSITORY="${{ github.repository }}" \
+          -e GITHUB_REF_NAME="${{ github.ref_name }}" \
+          -e RESULT_DIR="/tmp/result_dir" \
+          ghcr.io/gordonmessmer/rpm-build-assist-action:latest
+
+        # Copy container outputs to GitHub Actions output
+        if [ -f "$RESULT_DIR/github_output" ]; then
+          cat "$RESULT_DIR/github_output" >> "$GITHUB_OUTPUT"
+        fi
